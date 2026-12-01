@@ -119,17 +119,22 @@ function faceEyes(parent, z, y, spacing, color = '#2d2342', r = 0.035) {
   return [left, right];
 }
 
-export function createPlayer() {
+export function createPlayer(options = {}) {
   const group = new THREE.Group();
   group.name = 'player';
   const bodyGroup = new THREE.Group();
   group.add(bodyGroup);
 
-  const bootColor = '#332b47';
-  const parkaColor = '#f0875e';
-  const trimColor = '#ffe5c4';
-  const scarfColor = '#7ee0c3';
-  const skinColor = '#f6c99f';
+  const bootColor = options.bootColor || '#332b47';
+  const parkaColor = options.parkaColor || '#f0875e';
+  const trimColor = options.trimColor || '#ffe5c4';
+  const scarfColor = options.scarfColor || '#7ee0c3';
+  const skinColor = options.skinColor || '#f6c99f';
+  const trouserColor = options.trouserColor || '#4c4260';
+  const jacketBellyColor = options.jacketBellyColor || '#ffa376';
+  const beanieColor = options.beanieColor || '#e85f6d';
+  const brimColor = options.brimColor || '#ffd166';
+  const hairColor = options.hairColor || '#6b4739';
 
   const leftLeg = new THREE.Group();
   leftLeg.position.set(-0.19, 0.7, 0);
@@ -137,7 +142,7 @@ export function createPlayer() {
   rightLeg.position.set(0.19, 0.7, 0);
 
   for (const leg of [leftLeg, rightLeg]) {
-    const trouser = rounded(0.24, 0.55, 0.27, '#4c4260', 0.08);
+    const trouser = rounded(0.24, 0.55, 0.27, trouserColor, 0.08);
     trouser.position.y = -0.26;
     const boot = rounded(0.28, 0.22, 0.42, bootColor, 0.08);
     boot.position.set(0, -0.58, 0.07);
@@ -152,7 +157,7 @@ export function createPlayer() {
   const jacket = rounded(0.78, 0.79, 0.55, parkaColor, 0.16);
   jacket.position.y = 0.38;
   addOutline(jacket, 42);
-  const jacketBelly = rounded(0.62, 0.42, 0.58, '#ffa376', 0.13);
+  const jacketBelly = rounded(0.62, 0.42, 0.58, jacketBellyColor, 0.13);
   jacketBelly.position.set(0, 0.24, 0.02);
   const hem = rounded(0.79, 0.13, 0.57, trimColor, 0.06);
   hem.position.y = 0.02;
@@ -199,18 +204,18 @@ export function createPlayer() {
   head.add(face, blushL, blushR, nose, mouth);
 
   const hat = new THREE.Group();
-  const beanie = cyl(0.3, 0.34, 0.29, 9, '#e85f6d');
+  const beanie = cyl(0.3, 0.34, 0.29, 9, beanieColor);
   beanie.position.y = 0.22;
-  const brim = cyl(0.35, 0.35, 0.1, 9, '#ffd166');
+  const brim = cyl(0.35, 0.35, 0.1, 9, brimColor);
   brim.position.y = 0.08;
   const pom = sphere(0.12, '#fff6df', { widthSeg: 7, heightSeg: 5 });
   pom.position.y = 0.43;
   hat.add(beanie, brim, pom);
   head.add(hat);
 
-  const hairMat = mat('#6b4739');
+  const hairMat = mat(hairColor);
   for (let i = 0; i < 4; i += 1) {
-    const curl = sphere(0.11, '#6b4739', { widthSeg: 6, heightSeg: 4 });
+    const curl = sphere(0.11, hairColor, { widthSeg: 6, heightSeg: 4 });
     curl.position.set(-0.23 + i * 0.15, -0.27, -0.06);
     curl.scale.set(1, 0.8, 1);
     head.add(curl);
