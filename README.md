@@ -19,11 +19,11 @@ There are no shifts or finish lines now. Every run is one endless arcade attempt
 
 ## Two-player co-op — no game server
 
-Click **CO-OP** on the title screen. One player hosts; the other joins directly from their own browser.
+Click **PLAY CO-OP** on the title screen. One player hosts; the other joins directly from their own browser.
 
-1. **Host Session** creates an invite link and a `PRAM1-…` code.
+1. **Host Session** creates a compact invite link and a short `P2O-…` code (about 150 characters, not the raw WebRTC SDP).
 2. Send either one to the other player.
-3. The guest opens the link (or pastes the code) and taps **Make Answer Code**.
+3. The guest opens the link (or pastes the code) and taps **Make Answer Code**; the answer is a matching `P2A-…` code.
 4. Send the answer code back. The host pastes it and taps **Connect**.
 5. When both browsers show **connected**, the host taps **Start Co-op Run**.
 
@@ -33,6 +33,7 @@ How it works:
 - The guest sends movement and action input over a direct **WebRTC DataChannel**, and renders snapshots from the host.
 - Inger and Nora each have their own carry slot, aim direction, dash, throw, and catch. The yard, peace bar, combo, and score are shared.
 - When the run ends, the host can submit the shared score to the leaderboard and start another run; the guest follows. The guest can leave from the co-op result screen.
+- Codes describe only the ICE credentials, fingerprint, setup role, and two useful candidates (LAN + public path).
 - Only a public **STUN** server is used for address discovery. There is deliberately **no game server and no TURN relay**. Most home networks connect fine, but very strict/corporate/mobile-carrier NATs can refuse a direct peer connection.
 
 ![Two-player co-op in Gjerdrum](docs/coop.png)

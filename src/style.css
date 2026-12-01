@@ -3592,7 +3592,7 @@ button:focus-visible {
 }
 .coop-code {
   width: 100%;
-  min-height: 92px;
+  min-height: 78px;
   resize: vertical;
   padding: 8px 10px;
   border: 2px solid var(--ink);
@@ -3605,7 +3605,7 @@ button:focus-visible {
   overflow-wrap: anywhere;
 }
 .coop-code-small {
-  min-height: 64px;
+  min-height: 62px;
 }
 .coop-row {
   display: flex;
@@ -3653,7 +3653,7 @@ button:focus-visible {
 }
 @media (pointer: coarse) {
   .coop-code {
-    min-height: 110px;
+    min-height: 84px;
     font-size: 10px;
   }
   .coop-row {
@@ -3670,4 +3670,14 @@ button:focus-visible {
 }
 .start-coop-note b {
   color: var(--red);
+}
+
+/* Co-op gets a real title-screen call to action. */
+.coop-cta {
+  margin-top: 9px;
+  background: #8ed6ff;
+  color: var(--ink);
+}
+.coop-cta .big-btn-small {
+  color: rgba(39, 32, 60, 0.62);
 }

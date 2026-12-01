@@ -133,7 +133,7 @@
               score, aim your throws, catch the escapees, and survive as long as the neighbours can stand it. Bring a
               friend as Nora with serverless two-player co-op.
             </p>
-            <p class="start-coop-note">Solo as Inger, or host a <b>CO-OP</b> session from the links below.</p>
+            <p class="start-coop-note">Solo as Inger — or bring Nora for a two-player session.</p>
             <div class="how-row">
               <div class="how-item"><span class="how-icon pink">🍼</span><span>Keep two prams<br /> calm. Then more.</span></div>
               <div class="how-item"><span class="how-icon blue">☀️</span><span>Face a pram.<br /> Aim before you throw.</span></div>
@@ -143,12 +143,14 @@
               <span class="big-btn-small">CLOCK IN</span>
               <span class="big-btn-main">START ARCADE RUN</span>
             </button>
+            <button id="coop-title-btn" class="big-btn secondary coop-cta">
+              <span class="big-btn-small">TWO CARERS · DIRECT CONNECTION</span>
+              <span class="big-btn-main">PLAY CO-OP</span>
+            </button>
             <div class="start-links">
               <button id="help-btn" class="text-btn">HOW TO PLAY</button>
               <span class="dot">·</span>
               <button id="leaderboard-btn" class="text-btn">LEADERBOARD</button>
-              <span class="dot">·</span>
-              <button id="coop-btn" class="text-btn">CO-OP</button>
               <span class="dot">·</span>
               <button id="start-mute-btn" class="text-btn">SOUND: ON</button>
             </div>
@@ -231,7 +233,7 @@
             <div class="help-block">
               <div class="help-num">04</div>
               <h3>Bring a friend</h3>
-              <p>Choose <b>CO-OP</b> on the title screen. One player hosts and shares the invite link; the other makes an answer code and sends it back. Inger and Nora each have their own hands, aim, dash, and catch. You share the yard, the peace bar, and the score. No game server is involved — just a direct browser-to-browser connection.</p>
+              <p>Choose <b>PLAY CO-OP</b> on the title screen. One player hosts and shares the invite link; the other makes an answer code and sends it back. Inger and Nora each have their own hands, aim, dash, and catch. You share the yard, the peace bar, and the score. No game server is involved — just a direct browser-to-browser connection.</p>
             </div>
             <div class="help-block">
               <div class="help-num">04</div>
@@ -313,7 +315,7 @@
           <button id="coop-close" class="close-btn" aria-label="Close co-op">×</button>
           <div class="eyebrow">GJERDRUM CO-OP</div>
           <h2>TWO CARERS. ONE YARD.</h2>
-          <p class="coop-lead">Play as <b>Inger and Nora</b>, directly peer-to-peer. No game server: the host's browser runs the session and the guest connects straight to it. Exchange two invite codes. A public STUN server helps the browsers find each other, but there is no relay server, so very strict networks may refuse the connection.</p>
+          <p class="coop-lead">Play as <b>Inger and Nora</b>, directly peer-to-peer. No game server: the host's browser runs the session and the guest connects straight to it. Exchange two short codes. A public STUN server helps the browsers find each other, but there is no relay server, so very strict networks may refuse the connection.</p>
 
           <div id="coop-choice" class="coop-choice">
             <button id="coop-host-btn" class="big-btn primary"><span class="big-btn-main">HOST SESSION</span></button>
@@ -321,14 +323,14 @@
           </div>
 
           <div id="coop-host-panel" class="coop-panel hidden">
-            <div class="coop-step">1 · SHARE THIS INVITE</div>
+            <div class="coop-step">1 · SHARE THIS SHORT INVITE</div>
             <textarea id="coop-offer" class="coop-code" readonly spellcheck="false" aria-label="Host invite code"></textarea>
             <div class="coop-row">
               <button id="coop-copy-invite" class="small-action">COPY INVITE LINK</button>
               <button id="coop-copy-offer" class="small-action">COPY CODE</button>
             </div>
             <div class="coop-step">2 · PASTE THE GUEST'S ANSWER</div>
-            <textarea id="coop-answer-input" class="coop-code coop-code-small" spellcheck="false" placeholder="PRAM1-..." aria-label="Guest answer code"></textarea>
+            <textarea id="coop-answer-input" class="coop-code coop-code-small" spellcheck="false" placeholder="Paste the guest's P2A-... answer" aria-label="Guest answer code"></textarea>
             <button id="coop-accept-answer" class="small-action wide">CONNECT</button>
             <div id="coop-host-status" class="coop-status">Preparing the session...</div>
             <button id="coop-start" class="big-btn primary hidden"><span class="big-btn-main">START CO-OP RUN</span></button>
@@ -336,7 +338,7 @@
 
           <div id="coop-join-panel" class="coop-panel hidden">
             <div class="coop-step">1 · PASTE THE HOST'S INVITE</div>
-            <textarea id="coop-offer-input" class="coop-code" spellcheck="false" placeholder="Paste the host invite link or PRAM1- code" aria-label="Host invite code"></textarea>
+            <textarea id="coop-offer-input" class="coop-code" spellcheck="false" placeholder="Paste the host invite link or P2O- code" aria-label="Host invite code"></textarea>
             <button id="coop-join-connect" class="small-action wide">MAKE ANSWER CODE</button>
             <div id="coop-answer-box" class="hidden">
               <div class="coop-step">2 · SEND THIS ANSWER BACK TO THE HOST</div>
