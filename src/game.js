@@ -227,6 +227,8 @@ export class Game {
     this.coopSession = null;
     this.coopRole = null;
     this.coopConnected = false;
+    this.coopAnswerAccepted = false;
+    this.coopConnectTimer = null;
     this.guestPrompt = null;
     this.lastSnapshotAt = 0;
     this.lastGuestInputAt = 0;
@@ -320,6 +322,8 @@ export class Game {
       coopHostStatus: $('coop-host-status'),
       coopJoinStatus: $('coop-join-status'),
       coopStart: $('coop-start'),
+      coopNewInvite: $('coop-new-invite'),
+      coopJoinReset: $('coop-join-reset'),
       coopCopyInvite: $('coop-copy-invite'),
       coopCopyOffer: $('coop-copy-offer'),
       coopCopyAnswer: $('coop-copy-answer'),
@@ -439,6 +443,8 @@ export class Game {
     this.dom.coopAcceptAnswer?.addEventListener('click', () => this.acceptCoopAnswer());
     this.dom.coopJoinConnect?.addEventListener('click', () => this.startGuestLobby());
     this.dom.coopStart?.addEventListener('click', () => this.startHostCoop());
+    this.dom.coopNewInvite?.addEventListener('click', () => this.startHostLobby());
+    this.dom.coopJoinReset?.addEventListener('click', () => this.resetGuestLobby());
     this.dom.coopCopyInvite?.addEventListener('click', () => this.copyCoopText(this.coopSession?.inviteLink || '', this.dom.coopCopyInvite));
     this.dom.coopCopyOffer?.addEventListener('click', () => this.copyCoopText(this.coopSession?.offerCode || '', this.dom.coopCopyOffer));
     this.dom.coopCopyAnswer?.addEventListener('click', () => this.copyCoopText(this.coopSession?.answerCode || '', this.dom.coopCopyAnswer));
@@ -3848,6 +3854,9 @@ export class Game {
   }
 
   closeCoopSession() {
+    if (this.coopConnectTimer) window.clearTimeout(this.coopConnectTimer);
+    this.coopConnectTimer = null;
+    this.coopAnswerAccepted = false;
     if (this.coopSession) {
       this.coopSession.send({ t: 'leave' });
       this.coopSession.close();
@@ -3873,14 +3882,26 @@ export class Game {
 
   async startHostLobby() {
     this.closeCoopSession();
+    if (this.coopConnectTimer) window.clearTimeout(this.coopConnectTimer);
+    this.coopConnectTimer = null;
+    this.coopAnswerAccepted = false;
     this.coopRole = 'host';
     this.showCoopHost();
     this.dom.coopStart.classList.add('hidden');
+    this.dom.coopNewInvite?.classList.add('hidden');
+    this.dom.coopAcceptAnswer.disabled = false;
+    this.dom.coopAcceptAnswer.textContent = 'CONNECT';
+    this.dom.coopAnswerInput.value = '';
     this.setCoopStatus('host', 'Generating a peer invite...');
     try {
       const session = await createHostSession({
         onOpen: () => {
           this.coopConnected = true;
+          if (this.coopConnectTimer) window.clearTimeout(this.coopConnectTimer);
+          this.coopConnectTimer = null;
+          this.dom.coopAcceptAnswer.disabled = true;
+          this.dom.coopAcceptAnswer.textContent = 'CONNECTED';
+          this.dom.coopNewInvite?.classList.add('hidden');
           this.setCoopStatus('host', 'Guest connected! Start the run whenever you are ready.');
           this.dom.coopStart.classList.remove('hidden');
           this.audio.ui();
@@ -3898,16 +3919,48 @@ export class Game {
 
   async acceptCoopAnswer() {
     if (!this.coopSession) return;
+    if (this.coopSession.connected) {
+      this.setCoopStatus('host', 'Guest already connected. Start the run whenever you are ready.');
+      return;
+    }
+    if (this.coopAnswerAccepted || this.coopSession.pc.signalingState !== 'have-local-offer') {
+      this.dom.coopAcceptAnswer.disabled = true;
+      this.dom.coopNewInvite?.classList.remove('hidden');
+      this.setCoopStatus('host', 'That answer was already used. Tap MAKE A NEW INVITE, then send the fresh link.', true);
+      return;
+    }
     const code = this.dom.coopAnswerInput.value.trim();
     if (!code) {
       this.setCoopStatus('host', 'Paste the guest answer code first.', true);
       return;
     }
-    this.setCoopStatus('host', 'Connecting to the guest...');
+    if (code.length > 320) {
+      this.setCoopStatus('host', 'That is an oversized old-format answer. Refresh the guest tab, use this same invite again, and paste the new 142-character P2A- answer.', true);
+      return;
+    }
+    if (code.startsWith('PRAM1-')) {
+      this.setCoopStatus('host', 'That answer came from the old long-code version. Refresh the guest tab, use this same invite again, and paste the new P2A- answer.', true);
+      return;
+    }
+    this.dom.coopAcceptAnswer.disabled = true;
+    this.dom.coopAcceptAnswer.textContent = 'CONNECTING...';
+    this.setCoopStatus('host', 'Answer accepted. Waiting for the direct connection...');
     try {
       await this.coopSession.acceptAnswer(code);
-      this.setCoopStatus('host', 'Answer accepted. Waiting for the direct connection...');
+      this.coopAnswerAccepted = true;
+      this.dom.coopAcceptAnswer.textContent = 'WAITING FOR GUEST...';
+      if (this.coopConnectTimer) window.clearTimeout(this.coopConnectTimer);
+      this.coopConnectTimer = window.setTimeout(() => {
+        if (!this.coopSession?.connected) {
+          this.dom.coopNewInvite?.classList.remove('hidden');
+          this.setCoopStatus('host', 'The direct connection did not open. Tap MAKE A NEW INVITE and try again.', true);
+        }
+      }, 20000);
     } catch (error) {
+      const state = this.coopSession?.pc.signalingState;
+      this.dom.coopAcceptAnswer.disabled = state !== 'have-local-offer';
+      this.dom.coopAcceptAnswer.textContent = 'CONNECT';
+      if (state !== 'have-local-offer') this.dom.coopNewInvite?.classList.remove('hidden');
       this.setCoopStatus('host', error.message || 'That answer code did not work.', true);
     }
   }
@@ -3920,12 +3973,20 @@ export class Game {
     }
     this.closeCoopSession();
     this.coopRole = 'guest';
+    this.dom.coopAnswerBox.classList.add('hidden');
+    this.dom.coopAnswer.value = '';
+    this.dom.coopJoinReset?.classList.add('hidden');
+    this.dom.coopJoinConnect.disabled = true;
+    this.dom.coopJoinConnect.textContent = 'BUILDING ANSWER...';
     this.setCoopStatus('join', 'Building an answer code...');
     this.audio.init().catch(() => {});
     try {
       const session = await createGuestSession(code, {
         onOpen: () => {
           this.coopConnected = true;
+          if (this.coopConnectTimer) window.clearTimeout(this.coopConnectTimer);
+          this.coopConnectTimer = null;
+          this.dom.coopJoinReset?.classList.add('hidden');
           this.setCoopStatus('join', 'Connected! Waiting for the host to start the run.');
           this.audio.ui();
         },
@@ -3935,10 +3996,32 @@ export class Game {
       this.coopSession = session;
       this.dom.coopAnswer.value = session.answerCode;
       this.dom.coopAnswerBox.classList.remove('hidden');
+      this.dom.coopJoinConnect.textContent = 'ANSWER READY';
       this.setCoopStatus('join', 'Send the answer code back to the host. Waiting for the connection...');
+      if (this.coopConnectTimer) window.clearTimeout(this.coopConnectTimer);
+      this.coopConnectTimer = window.setTimeout(() => {
+        if (!this.coopSession?.connected) {
+          this.dom.coopJoinReset?.classList.remove('hidden');
+          this.setCoopStatus('join', 'The host has not connected yet. Re-send the answer, or start over with a fresh invite.', true);
+        }
+      }, 20000);
     } catch (error) {
+      this.dom.coopJoinConnect.disabled = false;
+      this.dom.coopJoinConnect.textContent = 'MAKE ANSWER CODE';
+      this.dom.coopJoinReset?.classList.remove('hidden');
       this.setCoopStatus('join', error.message || 'Could not read that invite.', true);
     }
+  }
+
+  resetGuestLobby() {
+    this.closeCoopSession();
+    this.dom.coopAnswerBox.classList.add('hidden');
+    this.dom.coopAnswer.value = '';
+    this.dom.coopOfferInput.value = '';
+    this.dom.coopJoinReset?.classList.add('hidden');
+    this.dom.coopJoinConnect.disabled = false;
+    this.dom.coopJoinConnect.textContent = 'MAKE ANSWER CODE';
+    this.setCoopStatus('join', 'Paste the host invite link or code first.');
   }
 
   async copyCoopText(text, button) {
@@ -3957,6 +4040,8 @@ export class Game {
 
   startHostCoop() {
     if (!this.coopSession?.connected) return;
+    if (this.coopConnectTimer) window.clearTimeout(this.coopConnectTimer);
+    this.coopConnectTimer = null;
     this.playerCount = 2;
     this.localPlayerIndex = 0;
     this.isGuest = false;
@@ -4090,10 +4175,17 @@ export class Game {
       this.setCoopVisuals(false);
       this.usePlayer(0);
     } else if (this.mode === 'coop') {
+      if (this.coopConnectTimer) window.clearTimeout(this.coopConnectTimer);
+      this.coopConnectTimer = null;
+      this.coopConnected = false;
+      this.coopAnswerAccepted = false;
       this.setCoopStatus('host', reason || 'The other player disconnected.', true);
       this.setCoopStatus('join', reason || 'The other player disconnected.', true);
-      this.coopConnected = false;
       this.dom.coopStart?.classList.add('hidden');
+      this.dom.coopNewInvite?.classList.remove('hidden');
+      this.dom.coopJoinReset?.classList.remove('hidden');
+      this.dom.coopAcceptAnswer.disabled = true;
+      this.dom.coopJoinConnect.disabled = true;
     }
   }
 

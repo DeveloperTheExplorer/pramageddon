@@ -3574,6 +3574,13 @@ button:focus-visible {
   color: var(--ink-soft);
   margin: 6px 0 12px;
 }
+.coop-tip {
+  margin: -4px 0 12px;
+  color: var(--red);
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 1.35;
+}
 .coop-choice {
   display: flex;
   flex-direction: column;
@@ -3632,6 +3639,12 @@ button:focus-visible {
 .small-action:active {
   transform: translateY(1px);
   box-shadow: 0 2px 0 rgba(39, 32, 60, 0.75);
+}
+.small-action:disabled {
+  opacity: 0.5;
+  cursor: default;
+  transform: none;
+  box-shadow: 0 3px 0 rgba(39, 32, 60, 0.45);
 }
 .coop-status {
   margin: 9px 0;
