@@ -20,6 +20,7 @@ import {
   ARCADE,
 } from './config.js';
 import { getIconDataUrl } from './icons.js';
+import { copyText, createGuestSession, createHostSession, offerFromLocation } from './coop.js';
 import {
   fetchGlobalScores,
   formatRunClock,
@@ -114,6 +115,35 @@ export class Game {
     this.scene.add(this.player);
     this.playerParts = this.player.userData;
 
+    this.player2 = createPlayer({
+      parkaColor: '#6d9de8',
+      jacketBellyColor: '#9bc4ff',
+      scarfColor: '#ffd166',
+      beanieColor: '#3f6fc4',
+      brimColor: '#eaf2ff',
+      trimColor: '#eaf2ff',
+      trouserColor: '#3f465e',
+      bootColor: '#252b3d',
+      hairColor: '#5b3f31',
+    });
+    this.player2.position.set(PLAYER_START.x + 1.7, 0, PLAYER_START.z + 0.7);
+    this.player2.rotation.y = 0;
+    this.player2.visible = false;
+    this.scene.add(this.player2);
+    this.player2Parts = this.player2.userData;
+
+    const tag1 = makeNameTag('INGER', '#ffe8b8');
+    tag1.position.set(0, 2.85, 0);
+    tag1.scale.set(0.68, 0.26, 1);
+    this.player.add(tag1);
+    const tag2 = makeNameTag('NORA', '#cfe1ff');
+    tag2.position.set(0, 2.85, 0);
+    tag2.scale.set(0.68, 0.26, 1);
+    this.player2.add(tag2);
+    this.playerTags = [tag1, tag2];
+    tag1.visible = false;
+    tag2.visible = false;
+
     this.audio = new AudioEngine();
     this.lastFrameTime = performance.now();
     this.elapsed = 0;
@@ -188,6 +218,18 @@ export class Game {
     this.missedTargetLabel = '';
     this.playerVelocity = new THREE.Vector3();
     this.velocityXZ = new THREE.Vector2();
+    this.playerCount = 1;
+    this.localPlayerIndex = 0;
+    this.currentPlayerIndex = 0;
+    this.playerContexts = [];
+    this.multiplayer = null;
+    this.isGuest = false;
+    this.coopSession = null;
+    this.coopRole = null;
+    this.coopConnected = false;
+    this.guestPrompt = null;
+    this.lastSnapshotAt = 0;
+    this.lastGuestInputAt = 0;
     this.flashTimer = 0;
     this.toastTimeout = null;
     this.lastResult = null;
@@ -241,6 +283,7 @@ export class Game {
     this.scene.add(this.cribArrow);
 
     this.createAimHelpers();
+    this.buildPlayerContexts();
     this.cacheDom();
     this.bindUI();
     this.bindInput();
@@ -250,6 +293,7 @@ export class Game {
 
     this.renderer.setAnimationLoop(() => this.frame());
     window.__PRAM = this;
+    if (offerFromLocation()) this.openCoop();
   }
 
   cacheDom() {
@@ -264,6 +308,28 @@ export class Game {
       screenHelp: $('screen-help'),
       screenResults: $('screen-results'),
       screenLeaderboard: $('screen-leaderboard'),
+      screenCoop: $('screen-coop'),
+      coopChoice: $('coop-choice'),
+      coopHostPanel: $('coop-host-panel'),
+      coopJoinPanel: $('coop-join-panel'),
+      coopOffer: $('coop-offer'),
+      coopAnswerInput: $('coop-answer-input'),
+      coopAnswer: $('coop-answer'),
+      coopAnswerBox: $('coop-answer-box'),
+      coopOfferInput: $('coop-offer-input'),
+      coopHostStatus: $('coop-host-status'),
+      coopJoinStatus: $('coop-join-status'),
+      coopStart: $('coop-start'),
+      coopCopyInvite: $('coop-copy-invite'),
+      coopCopyOffer: $('coop-copy-offer'),
+      coopCopyAnswer: $('coop-copy-answer'),
+      coopHostBtn: $('coop-host-btn'),
+      coopJoinBtn: $('coop-join-btn'),
+      coopAcceptAnswer: $('coop-accept-answer'),
+      coopJoinConnect: $('coop-join-connect'),
+      coopClose: $('coop-close'),
+      coopBack: $('coop-back'),
+      coopBtn: $('coop-btn'),
       hudNight: $('hud-night'),
       hudShiftName: $('hud-shift-name'),
       hudTimer: $('hud-timer'),
@@ -363,6 +429,17 @@ export class Game {
     this.dom.resultsLeaderboardBtn?.addEventListener('click', () => this.openLeaderboard('results'));
     this.dom.resultsTitleBtn.addEventListener('click', () => this.returnToTitle());
     this.dom.leaderboardBtn?.addEventListener('click', () => this.openLeaderboard('title'));
+    this.dom.coopBtn?.addEventListener('click', () => this.openCoop());
+    this.dom.coopClose?.addEventListener('click', () => this.closeCoop());
+    this.dom.coopBack?.addEventListener('click', () => this.closeCoop());
+    this.dom.coopHostBtn?.addEventListener('click', () => this.startHostLobby());
+    this.dom.coopJoinBtn?.addEventListener('click', () => this.showCoopJoin());
+    this.dom.coopAcceptAnswer?.addEventListener('click', () => this.acceptCoopAnswer());
+    this.dom.coopJoinConnect?.addEventListener('click', () => this.startGuestLobby());
+    this.dom.coopStart?.addEventListener('click', () => this.startHostCoop());
+    this.dom.coopCopyInvite?.addEventListener('click', () => this.copyCoopText(this.coopSession?.inviteLink || '', this.dom.coopCopyInvite));
+    this.dom.coopCopyOffer?.addEventListener('click', () => this.copyCoopText(this.coopSession?.offerCode || '', this.dom.coopCopyOffer));
+    this.dom.coopCopyAnswer?.addEventListener('click', () => this.copyCoopText(this.coopSession?.answerCode || '', this.dom.coopCopyAnswer));
     this.dom.leaderboardClose?.addEventListener('click', () => this.closeLeaderboard());
     this.dom.leaderboardBack?.addEventListener('click', () => this.closeLeaderboard());
     this.dom.leaderboardPlay?.addEventListener('click', () => this.startArcadeRun());
@@ -538,7 +615,23 @@ export class Game {
     document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
   }
 
-  windowHandlers() {}
+  windowHandlers() {
+    window.addEventListener('hashchange', () => {
+      const offer = offerFromLocation();
+      if (!offer) return;
+      if (this.mode === 'title') {
+        this.openCoop();
+      } else if (this.mode === 'coop') {
+        this.closeCoopSession();
+        this.showCoopJoin();
+        this.dom.coopOfferInput.value = offer;
+        this.setCoopStatus('join', 'Invite loaded. Tap MAKE ANSWER CODE.');
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      if (this.coopSession?.connected) this.coopSession.send({ t: 'leave' });
+    });
+  }
 
   resize() {
     const w = window.innerWidth;
@@ -555,13 +648,19 @@ export class Game {
   }
 
   showScreens() {
-    for (const key of ['screenStart', 'screenNight', 'screenPause', 'screenHelp', 'screenResults', 'screenLeaderboard']) {
+    for (const key of ['screenStart', 'screenNight', 'screenPause', 'screenHelp', 'screenResults', 'screenLeaderboard', 'screenCoop']) {
       this.dom[key].classList.add('hidden');
     }
   }
 
   showStart() {
     this.mode = 'title';
+    if (this.playerContexts.length) this.usePlayer(0);
+    if (this.player2) this.player2.visible = false;
+    if (this.playerTags) {
+      this.playerTags[0].visible = false;
+      this.playerTags[1].visible = false;
+    }
     this.showScreens();
     this.dom.screenStart.classList.remove('hidden');
     this.dom.hud.classList.add('hidden');
@@ -641,6 +740,15 @@ export class Game {
     this.startArcadeRun();
   }
 
+  resetResultForm() {
+    this.dom.submitScoreBtn?.closest('.score-submit')?.classList.remove('hidden');
+    this.dom.resultsActions?.classList.remove('hidden');
+    this.dom.retryNightBtn?.classList.remove('hidden');
+    this.dom.resultsLeaderboardBtn?.classList.remove('hidden');
+    this.dom.resultsTitleBtn?.classList.remove('hidden');
+    if (this.dom.resultsTitleBtn) this.dom.resultsTitleBtn.textContent = 'TITLE SCREEN';
+  }
+
   startArcadeRun() {
     this.audio.ui();
     this.showScreens();
@@ -648,6 +756,9 @@ export class Game {
     this.dom.hud.classList.remove('hidden');
     this.resetShift();
     this.mode = 'countdown';
+    if (this.multiplayer?.role === 'host' && this.coopSession?.connected) {
+      this.coopSession.send({ t: 'start' });
+    }
     this.countdownStep = 3;
     this.countdownTimer = 0.95;
     this.countdownHide = 0;
@@ -693,6 +804,33 @@ export class Game {
     return state;
   }
 
+  resetPlayerState(index, x, z) {
+    if (!this.playerContexts[index]) return;
+    this.usePlayer(index);
+    this.player.position.set(x, 0, z);
+    this.player.rotation.y = 0;
+    this.velocityXZ.set(0, 0);
+    this.playerVelocity.set(0, 0, 0);
+    this.keys.clear();
+    this.touchMove.x = 0;
+    this.touchMove.y = 0;
+    this.joystickPointer = null;
+    this.carry = null;
+    this.carryCryTimer = 0;
+    this.clearCarryVisual();
+    this.dashTime = 0;
+    this.dashCooldown = 0;
+    this.dashDirection.set(0, 1);
+    this.dashTrailTimer = 0;
+    this.throwAnimation = 0;
+    this.walkPhase = index === 0 ? 0 : Math.PI;
+    this.footstepTimer = 0;
+    this.activeInteraction = null;
+    this.aimTarget = null;
+    if (this.aimArrow) this.aimArrow.visible = false;
+    if (this.aimRing) this.aimRing.visible = false;
+  }
+
   resetShift() {
     this.night = NIGHTS[0];
     this.timeLeft = 0;
@@ -734,6 +872,7 @@ export class Game {
     this.world.fox.visible = false;
     this.foxAlert.visible = false;
     this.needSequence = ['pacifier', 'blanket', 'bottle', 'teddy'];
+    this.usePlayer(0);
     this.player.position.set(PLAYER_START.x, 0, PLAYER_START.z);
     this.player.rotation.y = 0;
     this.cameraFocus.set(PLAYER_START.x, 0.2, 0.9);
@@ -742,6 +881,12 @@ export class Game {
     this.keys.clear();
     this.carry = null;
     this.clearCarryVisual();
+    this.resetPlayerState(1, PLAYER_START.x + 1.7, PLAYER_START.z + 0.7);
+    this.player2.visible = this.playerCount === 2;
+    this.playerTags[0].visible = this.playerCount === 2;
+    this.playerTags[1].visible = this.playerCount === 2;
+    this.usePlayer(this.localPlayerIndex);
+    this.cameraFocus.set(this.player.position.x, 0.2, Math.min(0.9, this.player.position.z + 1));
     this.clearCrib();
     this.resetWarmer();
     this.clearParticles();
@@ -779,8 +924,8 @@ export class Game {
       if (station.icon) station.icon.visible = true;
     }
     this.buildOrderCards();
-    this.dom.hudNight.textContent = 'ARCADE';
-    this.dom.hudShiftName.textContent = 'INGER · GJERDRUM';
+    this.dom.hudNight.textContent = this.playerCount === 2 ? 'CO-OP' : 'ARCADE';
+    this.dom.hudShiftName.textContent = this.playerCount === 2 ? 'INGER + NORA · GJERDRUM' : 'INGER · GJERDRUM';
     this.dom.hudTimer.textContent = '0:00';
     this.dom.hudTimer.classList.remove('warn');
     this.dom.hudScore.textContent = '0';
@@ -1142,6 +1287,11 @@ export class Game {
     this.lastFrameTime = now;
     this.elapsed += dt;
 
+    if (this.isGuest) {
+      this.updateGuestFrame(dt);
+      return;
+    }
+
     if (this.mode === 'playing') {
       this.updatePlaying(dt);
     } else if (this.mode === 'countdown') {
@@ -1154,12 +1304,19 @@ export class Game {
       this.world.update(dt, this.elapsed, 0.1);
     }
 
-    this.updatePlayerAnimation(dt);
+    if (!this.isGuest) {
+      for (let i = 0; i < this.playerCount; i += 1) {
+        this.usePlayer(i);
+        this.updatePlayerAnimation(dt);
+      }
+    }
     this.updateParticleVisuals(dt);
+    this.usePlayer(this.localPlayerIndex);
     this.updateCamera(dt);
     this.updatePramVisuals(dt);
     this.updateProgressBars();
     this.renderer.render(this.scene, this.camera);
+    this.networkTick();
   }
 
   updateCountdown(dt) {
@@ -1207,15 +1364,30 @@ export class Game {
       }
     }
 
-    this.updatePlayer(dt);
-    this.updateAimHelper();
+    if (!this.isGuest) {
+      for (let i = 0; i < this.playerCount; i += 1) {
+        this.usePlayer(i);
+        this.updatePlayer(dt);
+      }
+    }
     this.updateProjectiles(dt);
     this.updatePrams(dt);
     this.updateWandering(dt);
     this.updateWarmer(dt);
     this.updateCrib(dt);
     this.updateFox(dt);
+    this.usePlayer(this.localPlayerIndex);
+    this.updateAimHelper();
     this.updateInteractions();
+    if (!this.isGuest && this.playerCount > 1) {
+      const restore = this.currentPlayerIndex;
+      this.usePlayer(1);
+      this.updateInteractions(false);
+      this.guestPrompt = this.activeInteraction
+        ? { label: this.activeInteraction.label, enabled: this.activeInteraction.enabled }
+        : null;
+      this.usePlayer(restore);
+    }
 
     let cryingCount = 0;
     let needyCount = 0;
@@ -1223,7 +1395,10 @@ export class Game {
       if (p.state === 'crying') cryingCount += 1;
       if (p.state === 'needy') needyCount += 1;
     }
-    if (this.carry?.kind === 'baby' && this.carry.mood === 'crying') cryingCount += 0.5;
+    for (let i = 0; i < this.playerCount; i += 1) {
+      const c = this.playerContexts[i]?.carry;
+      if (c?.kind === 'baby' && c.mood === 'crying') cryingCount += 0.5;
+    }
     const drain = (ARCADE.baseCryDrain + Math.min(2.2, this.elapsedShift * 0.0035)) * Math.max(0, cryingCount);
     const minorDrain = needyCount * (0.07 + Math.min(0.08, this.elapsedShift * 0.0002));
     this.peace -= (drain + minorDrain) * dt;
@@ -1303,6 +1478,7 @@ export class Game {
   }
 
   startDash() {
+    if (this.isGuest) { this.sendGuestAction('dash'); return; }
     if (this.mode !== 'playing' || this.dashCooldown > 0 || this.dashTime > 0) return;
     const forward =
       (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
@@ -1466,6 +1642,21 @@ export class Game {
     pos.z = clamp(pos.z, this.world.bounds.minZ, this.world.bounds.maxZ);
   }
 
+  updateCarriedCries(dt) {
+    const restore = this.currentPlayerIndex;
+    for (let i = 0; i < this.playerCount; i += 1) {
+      this.usePlayer(i);
+      if (this.carry?.kind === 'baby' && this.carry.mood === 'crying') {
+        this.carryCryTimer = (this.carryCryTimer || 0) - dt;
+        if (this.carryCryTimer <= 0) {
+          this.audio.cry(this.carry.pramIndex, 0.65);
+          this.carryCryTimer = 2.2;
+        }
+      }
+    }
+    this.usePlayer(restore);
+  }
+
   updatePrams(dt) {
     for (const p of this.pramStates) {
       if (p.state === 'calm') {
@@ -1489,13 +1680,7 @@ export class Game {
         p.fuss = 0;
       }
     }
-    if (this.carry?.kind === 'baby' && this.carry.mood === 'crying') {
-      this.carryCryTimer = (this.carryCryTimer || 0) - dt;
-      if (this.carryCryTimer <= 0) {
-        this.audio.cry(this.carry.pramIndex, 0.65);
-        this.carryCryTimer = 2.2;
-      }
-    }
+    if (!this.isGuest) this.updateCarriedCries(dt);
   }
 
   becomeNeedy(p) {
@@ -1848,9 +2033,11 @@ export class Game {
     this.addShake(0.18);
   }
 
-  updateInteractions() {
-    for (const p of this.pramStates) {
-      if (p.state !== 'crying') p.pram.highlight.group.visible = false;
+  updateInteractions(visual = true) {
+    if (visual) {
+      for (const p of this.pramStates) {
+        if (p.state !== 'crying') p.pram.highlight.group.visible = false;
+      }
     }
     let best = null;
     let bestDist = Infinity;
@@ -1858,7 +2045,7 @@ export class Game {
 
     for (const p of this.pramStates) {
       const d = playerPos.distanceTo(p.pram.group.position);
-      if (p.state === 'crying') {
+      if (visual && p.state === 'crying') {
         p.pram.highlight.group.visible = true;
         p.pram.highlight.ring.material.color.set('#ff6b6b');
         p.pram.highlight.inner.material.color.set('#ff6b6b');
@@ -1927,16 +2114,18 @@ export class Game {
       }
     }
 
-    if (best) {
-      this.showInteractionHighlight(best);
-    } else {
-      for (const station of Object.values(this.world.stations)) {
-        station.highlight.group.visible = false;
+    if (visual) {
+      if (best) {
+        this.showInteractionHighlight(best);
+      } else {
+        for (const station of Object.values(this.world.stations)) {
+          station.highlight.group.visible = false;
+        }
       }
     }
 
     const cribBusy = this.world.stations.crib.state !== 'empty';
-    if (this.carry?.kind === 'baby' && this.carry.mood === 'crying' && !cribBusy) {
+    if (visual && this.carry?.kind === 'baby' && this.carry.mood === 'crying' && !cribBusy) {
       const crib = this.world.stations.crib;
       crib.highlight.group.visible = true;
       crib.highlight.ring.material.color.set('#b3a4ff');
@@ -1956,34 +2145,38 @@ export class Game {
       this.cribArrow.rotation.y = Math.sin(this.elapsed * 2) * 0.18;
       this.cribArrow.children[1].rotation.z = this.elapsed * 1.5;
     } else {
-      this.cribArrow.visible = false;
-      if (this.world.stations.crib.icon) {
-        this.world.stations.crib.icon.scale.setScalar(0.58);
+      if (visual) {
+        this.cribArrow.visible = false;
+        if (this.world.stations.crib.icon) this.world.stations.crib.icon.scale.setScalar(0.58);
       }
     }
 
     this.activeInteraction = best;
-    this.dom.prompt.classList.toggle('hidden', !best);
-    if (best) {
-      this.dom.prompt.classList.toggle('disabled', !best.enabled);
-      this.dom.promptText.textContent = best.label;
+    if (visual) {
+      this.dom.prompt.classList.toggle('hidden', !best);
+      if (best) {
+        this.dom.prompt.classList.toggle('disabled', !best.enabled);
+        this.dom.promptText.textContent = best.label;
+      }
+      this.dom.prompt.classList.toggle('disabled', !best?.enabled);
     }
-    this.dom.prompt.classList.toggle('disabled', !best?.enabled);
 
     // The baby's own pram is flagged when it is the next step: a sleepy baby
     // returning home, or a crying baby whose crib is occupied.
-    for (const p of this.pramStates) {
-      const isTarget = this.carry?.kind === 'baby' && this.carry.pramIndex === p.index;
-      const returningCrying = isTarget && this.carry.mood === 'crying' && cribBusy && p.state === 'carried';
-      const returningReady = isTarget && this.carry.mood === 'ready' && p.state === 'carried';
-      p.pram.arrow.visible = Boolean((returningReady || returningCrying) && this.mode === 'playing');
-      if (returningReady || returningCrying) {
-        p.pram.highlight.group.visible = true;
-        const color = returningReady ? '#ffd166' : '#ff9ec7';
-        p.pram.highlight.ring.material.color.set(color);
-        p.pram.highlight.inner.material.color.set(color);
-        p.pram.highlight.ring.material.opacity = 0.42 + Math.sin(this.elapsed * 4) * 0.13;
-        p.pram.highlight.inner.material.opacity = 0.06;
+    if (visual) {
+      for (const p of this.pramStates) {
+        const isTarget = this.carry?.kind === 'baby' && this.carry.pramIndex === p.index;
+        const returningCrying = isTarget && this.carry.mood === 'crying' && cribBusy && p.state === 'carried';
+        const returningReady = isTarget && this.carry.mood === 'ready' && p.state === 'carried';
+        p.pram.arrow.visible = Boolean((returningReady || returningCrying) && this.mode === 'playing');
+        if (returningReady || returningCrying) {
+          p.pram.highlight.group.visible = true;
+          const color = returningReady ? '#ffd166' : '#ff9ec7';
+          p.pram.highlight.ring.material.color.set(color);
+          p.pram.highlight.inner.material.color.set(color);
+          p.pram.highlight.ring.material.opacity = 0.42 + Math.sin(this.elapsed * 4) * 0.13;
+          p.pram.highlight.inner.material.opacity = 0.06;
+        }
       }
     }
   }
@@ -2209,6 +2402,7 @@ export class Game {
   }
 
   interact() {
+    if (this.isGuest) { this.sendGuestAction('interact'); return; }
     if (this.mode !== 'playing') return;
     const interaction = this.activeInteraction;
     if (!interaction) return;
@@ -2516,6 +2710,7 @@ export class Game {
   }
 
   dropCarried() {
+    if (this.isGuest) { this.sendGuestAction('drop'); return; }
     if (!this.carry) {
       this.audio.error();
       return;
@@ -2604,8 +2799,8 @@ export class Game {
     return best;
   }
 
-  createAimHelpers() {
-    this.aimMaterial = new THREE.MeshBasicMaterial({
+  createAimSet(player) {
+    const material = new THREE.MeshBasicMaterial({
       color: '#7ee0c3',
       transparent: true,
       opacity: 0.86,
@@ -2613,20 +2808,18 @@ export class Game {
       side: THREE.DoubleSide,
     });
     const arrow = new THREE.Group();
-    const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.35), this.aimMaterial);
+    const shaft = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.35), material);
     shaft.rotation.x = -Math.PI / 2;
     shaft.position.set(0, 0.045, 0.78);
     shaft.renderOrder = 36;
-    const head = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.52, 3), this.aimMaterial);
+    const head = new THREE.Mesh(new THREE.ConeGeometry(0.27, 0.52, 3), material);
     head.rotation.x = Math.PI / 2;
     head.position.set(0, 0.045, 1.55);
     head.renderOrder = 36;
     arrow.add(shaft, head);
     arrow.visible = false;
-    this.player.add(arrow);
-    this.aimArrow = arrow;
-
-    this.aimRing = new THREE.Mesh(
+    player.add(arrow);
+    const ring = new THREE.Mesh(
       new THREE.RingGeometry(0.56, 0.73, 28),
       new THREE.MeshBasicMaterial({
         color: '#7ee0c3',
@@ -2636,11 +2829,131 @@ export class Game {
         side: THREE.DoubleSide,
       })
     );
-    this.aimRing.rotation.x = -Math.PI / 2;
-    this.aimRing.position.y = 0.05;
-    this.aimRing.visible = false;
-    this.aimRing.renderOrder = 35;
-    this.scene.add(this.aimRing);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    ring.visible = false;
+    ring.renderOrder = 35;
+    this.scene.add(ring);
+    return { material, arrow, ring };
+  }
+
+  createAimHelpers() {
+    const set = this.createAimSet(this.player);
+    this.aimMaterial = set.material;
+    this.aimArrow = set.arrow;
+    this.aimRing = set.ring;
+  }
+
+  buildPlayerContexts() {
+    const aim2 = this.createAimSet(this.player2);
+    this.playerContexts = [
+      {
+        player: this.player,
+        playerParts: this.playerParts,
+        velocityXZ: this.velocityXZ,
+        carry: this.carry,
+        carryCryTimer: this.carryCryTimer || 0,
+        keys: this.keys,
+        touchMove: this.touchMove,
+        joystickPointer: this.joystickPointer,
+        dashTime: this.dashTime,
+        dashCooldown: this.dashCooldown,
+        dashDirection: this.dashDirection,
+        dashTrailTimer: this.dashTrailTimer || 0,
+        throwAnimation: this.throwAnimation,
+        walkPhase: this.walkPhase,
+        footstepTimer: this.footstepTimer,
+        aimMaterial: this.aimMaterial,
+        aimArrow: this.aimArrow,
+        aimRing: this.aimRing,
+        aimTarget: this.aimTarget,
+        aimPulse: this.aimPulse,
+        activeInteraction: this.activeInteraction,
+        name: 'INGER',
+      },
+      {
+        player: this.player2,
+        playerParts: this.player2Parts,
+        velocityXZ: new THREE.Vector2(),
+        carry: null,
+        carryCryTimer: 0,
+        keys: new Set(),
+        touchMove: { x: 0, y: 0 },
+        joystickPointer: null,
+        dashTime: 0,
+        dashCooldown: 0,
+        dashDirection: new THREE.Vector2(0, 1),
+        dashTrailTimer: 0,
+        throwAnimation: 0,
+        walkPhase: Math.PI,
+        footstepTimer: 0,
+        aimMaterial: aim2.material,
+        aimArrow: aim2.arrow,
+        aimRing: aim2.ring,
+        aimTarget: null,
+        aimPulse: 0,
+        activeInteraction: null,
+        name: 'NORA',
+      },
+    ];
+    this.usePlayer(0);
+  }
+
+  savePlayerContext(index = this.currentPlayerIndex) {
+    const c = this.playerContexts[index];
+    if (!c) return;
+    c.player = this.player;
+    c.playerParts = this.playerParts;
+    c.velocityXZ = this.velocityXZ;
+    c.carry = this.carry;
+    c.carryCryTimer = this.carryCryTimer || 0;
+    c.keys = this.keys;
+    c.touchMove = this.touchMove;
+    c.joystickPointer = this.joystickPointer;
+    c.dashTime = this.dashTime;
+    c.dashCooldown = this.dashCooldown;
+    c.dashDirection = this.dashDirection;
+    c.dashTrailTimer = this.dashTrailTimer || 0;
+    c.throwAnimation = this.throwAnimation;
+    c.walkPhase = this.walkPhase;
+    c.footstepTimer = this.footstepTimer;
+    c.aimMaterial = this.aimMaterial;
+    c.aimArrow = this.aimArrow;
+    c.aimRing = this.aimRing;
+    c.aimTarget = this.aimTarget;
+    c.aimPulse = this.aimPulse;
+    c.activeInteraction = this.activeInteraction;
+  }
+
+  usePlayer(index, force = false) {
+    if (!this.playerContexts[index]) return;
+    if (!force && this.currentPlayerIndex === index) return;
+    if (this.currentPlayerIndex !== index && this.playerContexts[this.currentPlayerIndex]) {
+      this.savePlayerContext(this.currentPlayerIndex);
+    }
+    const c = this.playerContexts[index];
+    this.currentPlayerIndex = index;
+    this.player = c.player;
+    this.playerParts = c.playerParts;
+    this.velocityXZ = c.velocityXZ;
+    this.carry = c.carry;
+    this.carryCryTimer = c.carryCryTimer;
+    this.keys = c.keys;
+    this.touchMove = c.touchMove;
+    this.joystickPointer = c.joystickPointer;
+    this.dashTime = c.dashTime;
+    this.dashCooldown = c.dashCooldown;
+    this.dashDirection = c.dashDirection;
+    this.dashTrailTimer = c.dashTrailTimer;
+    this.throwAnimation = c.throwAnimation;
+    this.walkPhase = c.walkPhase;
+    this.footstepTimer = c.footstepTimer;
+    this.aimMaterial = c.aimMaterial;
+    this.aimArrow = c.aimArrow;
+    this.aimRing = c.aimRing;
+    this.aimTarget = c.aimTarget;
+    this.aimPulse = c.aimPulse;
+    this.activeInteraction = c.activeInteraction;
   }
 
   updateAimHelper() {
@@ -2668,6 +2981,7 @@ export class Game {
   }
 
   throwCarried() {
+    if (this.isGuest) { this.sendGuestAction('throw'); return; }
     if (this.mode !== 'playing' || !this.carry?.mesh) return;
     if (this.carry.kind === 'baby' && this.carry.mood === 'crying' && this.world.stations.crib.state !== 'empty') {
       this.audio.error();
@@ -3266,6 +3580,9 @@ export class Game {
       this.dom.toasts.firstElementChild.remove();
     }
     window.setTimeout(() => el.remove(), duration);
+    if (this.multiplayer?.role === 'host' && this.coopSession?.connected) {
+      this.coopSession.send({ t: 'toast', text, type, icon });
+    }
   }
 
   clearToasts() {
@@ -3358,6 +3675,16 @@ export class Game {
     }
     if (this.dom.scoreSubmitStatus) this.dom.scoreSubmitStatus.textContent = '';
     this.mode = 'results';
+    if (this.multiplayer?.role === 'host' && this.coopSession?.connected) {
+      this.coopSession.send({
+        t: 'runOver',
+        score: result.score,
+        seconds: result.seconds,
+        soothed: result.soothed,
+        bestCombo: result.bestCombo,
+        rank: this.rank(),
+      });
+    }
   }
 
   rank() {
@@ -3465,6 +3792,717 @@ export class Game {
     if (this.mode === 'leaderboard') this.renderLeaderboard();
   }
 
+  sendGuestAction(action) {
+    if (!this.coopSession?.connected) return;
+    this.audio.ui();
+    this.coopSession.send({ t: 'action', a: action });
+  }
+
+  setCoopStatus(target, text, error = false) {
+    const el = target === 'host' ? this.dom.coopHostStatus : this.dom.coopJoinStatus;
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle('error', Boolean(error));
+  }
+
+  resetCoopUI() {
+    this.dom.coopChoice?.classList.remove('hidden');
+    this.dom.coopHostPanel?.classList.add('hidden');
+    this.dom.coopJoinPanel?.classList.add('hidden');
+    this.dom.coopStart?.classList.add('hidden');
+    this.dom.coopAnswerBox?.classList.add('hidden');
+    if (this.dom.coopOffer) this.dom.coopOffer.value = '';
+    if (this.dom.coopAnswer) this.dom.coopAnswer.value = '';
+    if (this.dom.coopAnswerInput) this.dom.coopAnswerInput.value = '';
+    if (this.dom.coopOfferInput) this.dom.coopOfferInput.value = '';
+    this.setCoopStatus('host', 'Preparing the session...');
+    this.setCoopStatus('join', 'Waiting for an invite.');
+  }
+
+  openCoop() {
+    if (this.mode !== 'title') return;
+    this.mode = 'coop';
+    this.showScreens();
+    this.dom.screenCoop.classList.remove('hidden');
+    this.dom.hud.classList.add('hidden');
+    this.resetCoopUI();
+    const offer = offerFromLocation();
+    if (offer) {
+      this.showCoopJoin();
+      this.dom.coopOfferInput.value = offer;
+      this.setCoopStatus('join', 'Invite loaded. Tap MAKE ANSWER CODE.');
+    }
+    this.audio.setIntensity(0.16);
+    this.audio.ui();
+  }
+
+  closeCoop() {
+    this.closeCoopSession();
+    this.playerCount = 1;
+    this.localPlayerIndex = 0;
+    this.setCoopVisuals(false);
+    this.mode = 'title';
+    this.showStart();
+  }
+
+  closeCoopSession() {
+    if (this.coopSession) {
+      this.coopSession.send({ t: 'leave' });
+      this.coopSession.close();
+    }
+    this.coopSession = null;
+    this.coopConnected = false;
+    this.coopRole = null;
+    this.multiplayer = null;
+    this.isGuest = false;
+  }
+
+  showCoopHost() {
+    this.dom.coopChoice.classList.add('hidden');
+    this.dom.coopHostPanel.classList.remove('hidden');
+    this.dom.coopJoinPanel.classList.add('hidden');
+  }
+
+  showCoopJoin() {
+    this.dom.coopChoice.classList.add('hidden');
+    this.dom.coopHostPanel.classList.add('hidden');
+    this.dom.coopJoinPanel.classList.remove('hidden');
+  }
+
+  async startHostLobby() {
+    this.closeCoopSession();
+    this.coopRole = 'host';
+    this.showCoopHost();
+    this.dom.coopStart.classList.add('hidden');
+    this.setCoopStatus('host', 'Generating a peer invite...');
+    try {
+      const session = await createHostSession({
+        onOpen: () => {
+          this.coopConnected = true;
+          this.setCoopStatus('host', 'Guest connected! Start the run whenever you are ready.');
+          this.dom.coopStart.classList.remove('hidden');
+          this.audio.ui();
+        },
+        onMessage: (message) => this.handleCoopMessage(message),
+        onClose: (reason) => this.handleCoopClosed(reason),
+      });
+      this.coopSession = session;
+      this.dom.coopOffer.value = session.inviteLink;
+      this.setCoopStatus('host', 'Share the invite. Paste the guest answer below when they send it.');
+    } catch (error) {
+      this.setCoopStatus('host', error.message || 'Could not create the peer invite.', true);
+    }
+  }
+
+  async acceptCoopAnswer() {
+    if (!this.coopSession) return;
+    const code = this.dom.coopAnswerInput.value.trim();
+    if (!code) {
+      this.setCoopStatus('host', 'Paste the guest answer code first.', true);
+      return;
+    }
+    this.setCoopStatus('host', 'Connecting to the guest...');
+    try {
+      await this.coopSession.acceptAnswer(code);
+      this.setCoopStatus('host', 'Answer accepted. Waiting for the direct connection...');
+    } catch (error) {
+      this.setCoopStatus('host', error.message || 'That answer code did not work.', true);
+    }
+  }
+
+  async startGuestLobby() {
+    const code = this.dom.coopOfferInput.value.trim();
+    if (!code) {
+      this.setCoopStatus('join', 'Paste the host invite link or code first.', true);
+      return;
+    }
+    this.closeCoopSession();
+    this.coopRole = 'guest';
+    this.setCoopStatus('join', 'Building an answer code...');
+    this.audio.init().catch(() => {});
+    try {
+      const session = await createGuestSession(code, {
+        onOpen: () => {
+          this.coopConnected = true;
+          this.setCoopStatus('join', 'Connected! Waiting for the host to start the run.');
+          this.audio.ui();
+        },
+        onMessage: (message) => this.handleCoopMessage(message),
+        onClose: (reason) => this.handleCoopClosed(reason),
+      });
+      this.coopSession = session;
+      this.dom.coopAnswer.value = session.answerCode;
+      this.dom.coopAnswerBox.classList.remove('hidden');
+      this.setCoopStatus('join', 'Send the answer code back to the host. Waiting for the connection...');
+    } catch (error) {
+      this.setCoopStatus('join', error.message || 'Could not read that invite.', true);
+    }
+  }
+
+  async copyCoopText(text, button) {
+    if (!text) return;
+    const ok = await copyText(text);
+    if (ok && button) {
+      const original = button.textContent;
+      button.textContent = 'COPIED!';
+      window.setTimeout(() => { button.textContent = original; }, 1200);
+    } else {
+      const area = button === this.dom.coopCopyAnswer ? this.dom.coopAnswer : this.dom.coopOffer;
+      area?.focus();
+      area?.select();
+    }
+  }
+
+  startHostCoop() {
+    if (!this.coopSession?.connected) return;
+    this.playerCount = 2;
+    this.localPlayerIndex = 0;
+    this.isGuest = false;
+    this.multiplayer = { role: 'host', session: this.coopSession };
+    this.showScreens();
+    this.setCoopVisuals(true);
+    this.startArcadeRun();
+  }
+
+  startGuestRun() {
+    this.resetResultForm();
+    this.isGuest = true;
+    this.playerCount = 2;
+    this.localPlayerIndex = 1;
+    this.multiplayer = { role: 'guest', session: this.coopSession };
+    this.showScreens();
+    this.dom.hud.classList.remove('hidden');
+    this.setCoopVisuals(true);
+    this.usePlayer(1);
+    this.mode = 'playing';
+    this.dom.hudShiftName.textContent = 'INGER + NORA · GJERDRUM';
+    this.dom.hudNight.textContent = 'CO-OP';
+    this.dom.countdown.classList.add('hidden');
+    this.dom.prompt.classList.add('hidden');
+    this.audio.setMusicPaused(false);
+    this.audio.startMusic();
+    this.audio.setIntensity(0.16);
+    this.cameraFocus.set(this.player.position.x, 0.2, Math.min(0.9, this.player.position.z + 1));
+  }
+
+  setCoopVisuals(enabled) {
+    if (!this.player2) return;
+    this.player2.visible = enabled;
+    if (this.playerTags) {
+      this.playerTags[0].visible = enabled;
+      this.playerTags[1].visible = enabled;
+    }
+    if (this.dom.hudShiftName) this.dom.hudShiftName.textContent = enabled ? 'INGER + NORA · GJERDRUM' : 'INGER · GJERDRUM';
+    if (this.dom.hudNight) this.dom.hudNight.textContent = enabled ? 'CO-OP' : 'ARCADE';
+  }
+
+  handleCoopMessage(message) {
+    if (!message || typeof message !== 'object') return;
+    if (message.t === 'start') {
+      if (this.coopRole === 'guest') this.startGuestRun();
+      return;
+    }
+    if (message.t === 'state') {
+      if (this.isGuest) this.applyCoopSnapshot(message);
+      return;
+    }
+    if (message.t === 'toast') {
+      this.showToast(message.text, message.type || 'good', message.icon || null, 2800);
+      return;
+    }
+    if (message.t === 'runOver') {
+      if (this.isGuest) this.showGuestRunOver(message);
+      return;
+    }
+    if (message.t === 'leave') {
+      this.handleCoopClosed('The other player left the session.');
+      return;
+    }
+    if (message.t === 'input' && this.coopRole === 'host') {
+      const c = this.playerContexts[1];
+      if (c) {
+        c.touchMove.x = clamp(Number(message.x) || 0, -1, 1);
+        c.touchMove.y = clamp(Number(message.y) || 0, -1, 1);
+      }
+      return;
+    }
+    if (message.t === 'action' && this.coopRole === 'host') {
+      this.executeGuestAction(message.a);
+    }
+  }
+
+  executeGuestAction(action) {
+    if (!this.coopSession?.connected || this.playerCount < 2) return;
+    const restore = this.currentPlayerIndex;
+    this.usePlayer(1);
+    if (action === 'dash') this.startDash();
+    else if (action === 'drop') this.dropCarried();
+    else if (action === 'throw') this.throwCarried();
+    else if (action === 'interact') {
+      this.updateInteractions(false);
+      this.interact();
+    }
+    this.usePlayer(restore);
+  }
+
+  releaseGuestCarry() {
+    if (!this.playerContexts[1]) return;
+    const restore = this.currentPlayerIndex;
+    this.usePlayer(1);
+    if (this.carry?.kind === 'baby') {
+      const p = this.findPramState(this.carry.pramIndex);
+      if (p) {
+        p.state = 'crying';
+        p.carryMood = null;
+        p.cryTimer = 0.5;
+        this.applyPramIcon(p);
+      }
+    }
+    this.removeCarryMesh();
+    this.carry = null;
+    this.usePlayer(restore);
+  }
+
+  handleCoopClosed(reason) {
+    if (this.mode !== 'coop' && !this.multiplayer) return;
+    if (this.isGuest) {
+      this.showToast(reason || 'Host disconnected.', 'bad', 'warning', 3000);
+      this.isGuest = false;
+      this.multiplayer = null;
+      this.playerCount = 1;
+      this.localPlayerIndex = 0;
+      this.setCoopVisuals(false);
+      this.closeCoopSession();
+      this.showStart();
+      return;
+    }
+    if (this.multiplayer?.role === 'host') {
+      this.showToast(reason || 'Guest disconnected — continuing solo.', 'bad', 'warning', 2800);
+      this.releaseGuestCarry();
+      this.playerCount = 1;
+      this.localPlayerIndex = 0;
+      this.multiplayer = null;
+      this.coopConnected = false;
+      this.coopSession?.close();
+      this.coopSession = null;
+      this.setCoopVisuals(false);
+      this.usePlayer(0);
+    } else if (this.mode === 'coop') {
+      this.setCoopStatus('host', reason || 'The other player disconnected.', true);
+      this.setCoopStatus('join', reason || 'The other player disconnected.', true);
+      this.coopConnected = false;
+      this.dom.coopStart?.classList.add('hidden');
+    }
+  }
+
+  serializeNetworkCarry(carry) {
+    if (!carry) return null;
+    return {
+      kind: carry.kind,
+      type: carry.type,
+      warm: Boolean(carry.warm),
+      pramIndex: carry.pramIndex,
+      name: carry.name,
+      mood: carry.mood,
+    };
+  }
+
+  buildCoopSnapshot() {
+    const players = [];
+    for (let i = 0; i < this.playerCount; i += 1) {
+      const c = this.playerContexts[i];
+      if (!c) continue;
+      players.push({
+        x: c.player.position.x,
+        z: c.player.position.z,
+        rot: c.player.rotation.y,
+        vx: c.velocityXZ.x,
+        vz: c.velocityXZ.y,
+        walkPhase: c.walkPhase,
+        dashCooldown: c.dashCooldown,
+        carry: this.serializeNetworkCarry(c.carry),
+      });
+    }
+    const crib = this.world.stations.crib;
+    const warmer = this.world.stations.warmer;
+    return {
+      t: 'state',
+      mode: this.mode,
+      playerCount: this.playerCount,
+      players,
+      prams: this.pramStates.map((p) => ({
+        index: p.index,
+        state: p.state,
+        need: p.need,
+        fuss: p.fuss,
+        calmTimer: p.calmTimer,
+        carryMood: p.carryMood,
+      })),
+      crib: { state: crib.state, timer: crib.timer, occupant: this.cribOccupant },
+      warmer: { state: warmer.state, timer: warmer.timer },
+      wandering: this.wanderingBaby
+        ? {
+            pramIndex: this.wanderingBaby.pramIndex,
+            name: this.wanderingBaby.name,
+            from: this.wanderingBaby.from,
+            x: this.wanderingBaby.mesh.position.x,
+            z: this.wanderingBaby.mesh.position.z,
+            timer: this.wanderingBaby.escapeTimer,
+          }
+        : null,
+      fox: this.world.fox.visible
+        ? { x: this.world.fox.position.x, z: this.world.fox.position.z, rot: this.world.fox.rotation.y }
+        : null,
+      score: this.score,
+      peace: this.peace,
+      combo: this.combo,
+      bestCombo: this.bestCombo,
+      soothed: this.soothed,
+      elapsedShift: this.elapsedShift,
+      intensity: this.intensity,
+      musicIntensity: this.musicIntensity,
+      guestPrompt: this.guestPrompt,
+      countdownText: this.dom.countdown?.textContent || '',
+      countdownHidden: this.dom.countdown?.classList.contains('hidden') ?? true,
+      result:
+        this.mode === 'results' && this.lastResult
+          ? {
+              score: this.lastResult.score,
+              seconds: this.lastResult.seconds,
+              soothed: this.lastResult.soothed,
+              bestCombo: this.lastResult.bestCombo,
+              rank: this.rank(),
+            }
+          : null,
+    };
+  }
+
+  networkTick() {
+    if (this.multiplayer?.role !== 'host' || !this.coopSession?.connected) return;
+    const now = performance.now();
+    if (now - this.lastSnapshotAt < 70) return;
+    this.lastSnapshotAt = now;
+    this.coopSession.send(this.buildCoopSnapshot());
+  }
+
+  useNetworkCarry(playerIndex, data) {
+    const ctx = this.playerContexts[playerIndex];
+    if (!ctx) return;
+    const key = data
+      ? `${data.kind}:${data.type || ''}:${data.warm ? 1 : 0}:${data.pramIndex ?? ''}:${data.mood || ''}`
+      : 'none';
+    if (ctx.networkCarryKey === key) return;
+    if (ctx.carry?.mesh) ctx.playerParts.handAnchor.remove(ctx.carry.mesh);
+    ctx.carry = null;
+    ctx.carryCryTimer = 0;
+    if (data) {
+      if (data.kind === 'item') {
+        const mesh = createItem(data.type);
+        mesh.scale.multiplyScalar(0.82);
+        mesh.position.set(0, -0.05, 0);
+        ctx.playerParts.handAnchor.add(mesh);
+        ctx.carry = { kind: 'item', type: data.type, warm: Boolean(data.warm), mesh };
+      } else {
+        const bundle = createBabyBundle(PRAM_COLORS[data.pramIndex]?.blanket || '#f6d365');
+        const holder = new THREE.Group();
+        holder.add(bundle);
+        bundle.position.set(0, -0.1, 0);
+        bundle.scale.setScalar(0.82);
+        bundle.rotation.x = -0.18;
+        ctx.playerParts.handAnchor.add(holder);
+        ctx.carry = {
+          kind: 'baby',
+          type: 'baby',
+          pramIndex: data.pramIndex,
+          name: data.name,
+          mood: data.mood,
+          mesh: holder,
+          babyMesh: bundle,
+        };
+      }
+    }
+    ctx.networkCarryKey = key;
+  }
+
+  applyGuestPrams(entries) {
+    const active = entries || [];
+    const key = active.map((p) => p.index).join(',');
+    if (key !== this._guestPramKey) {
+      const activeSet = new Set(active.map((p) => p.index));
+      this.pramStates = this.pramStates.filter((p) => activeSet.has(p.index));
+      for (const data of active) {
+        if (!this.findPramState(data.index)) this.createPramState(data.index, 0);
+      }
+      this.pramStates.sort((a, b) => a.index - b.index);
+      this.activePramCount = this.pramStates.length;
+      this.buildOrderCards();
+      this._guestPramKey = key;
+    }
+    for (const data of active) {
+      const p = this.findPramState(data.index);
+      if (!p) continue;
+      p.state = data.state;
+      p.need = data.need;
+      p.fuss = data.fuss;
+      p.calmTimer = data.calmTimer;
+      p.carryMood = data.carryMood;
+      p.pram.group.visible = true;
+      p.pram.group.scale.setScalar(1);
+      p.pram.group.position.set(p.pram.basePosition.x, 0, p.pram.basePosition.z);
+      p.pram.group.rotation.y = p.pram.baseRotation;
+      this.applyPramIcon(p);
+    }
+    const activeSet = new Set(active.map((p) => p.index));
+    for (const pram of this.world.prams) {
+      if (!activeSet.has(pram.index)) pram.group.visible = false;
+    }
+    for (const station of Object.values(this.world.stations)) {
+      if (station.icon) station.icon.visible = true;
+    }
+  }
+
+  applyGuestCrib(data) {
+    if (!data) return;
+    const crib = this.world.stations.crib;
+    crib.state = data.state;
+    crib.timer = data.timer;
+    this.cribOccupant = data.occupant;
+    crib.group.userData.baby.visible = data.state !== 'empty';
+    crib.group.userData.blanket.visible = data.state !== 'empty';
+    this.progressCrib.visible = data.state === 'soothing';
+    if (data.state === 'soothing') {
+      const progress = clamp(crib.timer / crib.maxTimer, 0, 1);
+      this.progressCrib.userData.fill.scale.x = Math.max(0.001, progress);
+      this.progressCrib.userData.fill.position.x = -0.59 + 0.59 * progress;
+    }
+  }
+
+  applyGuestWarmer(data) {
+    if (!data) return;
+    const station = this.world.stations.warmer;
+    station.state = data.state;
+    station.timer = data.timer;
+    station.group.userData.bottle.visible = data.state !== 'empty';
+    station.group.userData.steamGroup.visible = data.state !== 'empty';
+    if (station.icon) station.icon.visible = data.state === 'empty';
+    this.progressWarmer.visible = data.state === 'warming';
+    if (data.state === 'warming') {
+      const progress = clamp(station.timer / station.maxTimer, 0, 1);
+      this.progressWarmer.userData.fill.scale.x = Math.max(0.001, progress);
+      this.progressWarmer.userData.fill.position.x = -0.59 + 0.59 * progress;
+    }
+    this.updateWarmerHud();
+  }
+
+  applyGuestWandering(data) {
+    if (!data) {
+      if (this.wanderingBaby?.isRemote) this.clearWandering();
+      return;
+    }
+    const same =
+      this.wanderingBaby?.isRemote &&
+      this.wanderingBaby.pramIndex === data.pramIndex &&
+      this.wanderingBaby.from === data.from;
+    if (!same) {
+      if (this.wanderingBaby?.isRemote) this.clearWandering();
+      const p = this.findPramState(data.pramIndex);
+      if (!p) return;
+      const mesh = createWanderingBaby(PRAM_COLORS[p.index]?.blanket || '#f6d365');
+      this.scene.add(mesh);
+      const tag = makeNameTag(data.name, PRAM_COLORS[p.index]?.trim || '#fff6df');
+      tag.position.set(0, 1.48, 0);
+      tag.scale.set(0.9, 0.34, 1);
+      mesh.add(tag);
+      const alert = makeIconSprite('warning', { scale: 0.44, bg: '#ff9ec7' });
+      alert.position.set(0, 1.92, 0);
+      mesh.add(alert);
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.55, 0.72, 24),
+        new THREE.MeshBasicMaterial({ color: '#ff9ec7', transparent: true, opacity: 0.78, depthWrite: false, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.04;
+      mesh.add(ring);
+      this.wanderingBaby = {
+        isRemote: true,
+        pramIndex: data.pramIndex,
+        name: data.name,
+        from: data.from,
+        mesh,
+        tag,
+        alert,
+        ring,
+        escapeTimer: data.timer,
+        maxEscapeTimer: data.timer,
+        phase: 0,
+        target: new THREE.Vector2(),
+      };
+    }
+    if (this.wanderingBaby) {
+      this.wanderingBaby.mesh.position.set(data.x, 0, data.z);
+      this.wanderingBaby.escapeTimer = data.timer;
+    }
+  }
+
+  applyCoopSnapshot(snapshot) {
+    if (!this.isGuest) return;
+    this.score = snapshot.score ?? this.score;
+    this.peace = snapshot.peace ?? this.peace;
+    this.combo = snapshot.combo ?? this.combo;
+    this.bestCombo = snapshot.bestCombo ?? this.bestCombo;
+    this.soothed = snapshot.soothed ?? this.soothed;
+    this.elapsedShift = snapshot.elapsedShift ?? this.elapsedShift;
+    this.intensity = snapshot.intensity ?? this.intensity;
+    this.musicIntensity = snapshot.musicIntensity ?? this.musicIntensity;
+    this.audio.setIntensity(this.musicIntensity);
+
+    this.applyGuestPrams(snapshot.prams);
+    this.applyGuestCrib(snapshot.crib);
+    this.applyGuestWarmer(snapshot.warmer);
+    this.applyGuestWandering(snapshot.wandering);
+
+    if (snapshot.fox) {
+      this.world.fox.visible = true;
+      this.world.fox.position.set(snapshot.fox.x, 0, snapshot.fox.z);
+      this.world.fox.rotation.y = snapshot.fox.rot || 0;
+    } else {
+      this.world.fox.visible = false;
+    }
+
+    if (Array.isArray(snapshot.players)) {
+      for (let i = 0; i < snapshot.players.length; i += 1) {
+        const data = snapshot.players[i];
+        const ctx = this.playerContexts[i];
+        if (!ctx) continue;
+        ctx.networkTarget = {
+          x: data.x,
+          z: data.z,
+          rot: data.rot,
+          vx: data.vx || 0,
+          vz: data.vz || 0,
+          walkPhase: data.walkPhase || 0,
+        };
+        if (!ctx.networkInitialized) {
+          ctx.player.position.set(data.x, 0, data.z);
+          ctx.player.rotation.y = data.rot || 0;
+          ctx.networkInitialized = true;
+        }
+        ctx.velocityXZ.set(data.vx || 0, data.vz || 0);
+        ctx.dashCooldown = data.dashCooldown || 0;
+        this.useNetworkCarry(i, data.carry);
+      }
+    }
+
+    this.usePlayer(1, true);
+    this.guestPrompt = snapshot.guestPrompt || null;
+    this.mode = snapshot.mode || this.mode;
+    this.dom.hudShiftName.textContent = 'INGER + NORA · GJERDRUM';
+    this.dom.hudNight.textContent = 'CO-OP';
+    if (this.mode === 'paused') {
+      this.dom.prompt.classList.add('hidden');
+      if (!this._guestPauseNotified) {
+        this._guestPauseNotified = true;
+        this.showToast('The host paused the yard.', 'urgent', 'warning', 1800);
+      }
+    } else {
+      this._guestPauseNotified = false;
+    }
+
+    if (this.mode === 'results' && snapshot.result) {
+      this.showGuestRunOver(snapshot.result);
+      return;
+    }
+    if (this.mode === 'countdown') {
+      this.dom.countdown.classList.remove('hidden');
+      this.dom.countdown.innerHTML = '<span>3</span><small>GET READY</small>';
+    } else if (this.mode === 'playing') {
+      this.dom.countdown.classList.add('hidden');
+      this.dom.screenResults.classList.add('hidden');
+    }
+
+    this.updateHud(true);
+    if (this.mode === 'playing') {
+      if (this.guestPrompt) {
+        this.dom.prompt.classList.remove('hidden');
+        this.dom.promptText.textContent = this.guestPrompt.label;
+        this.dom.prompt.classList.toggle('disabled', !this.guestPrompt.enabled);
+      } else {
+        this.dom.prompt.classList.add('hidden');
+      }
+    }
+  }
+
+  showGuestRunOver(result) {
+    this.mode = 'results';
+    this.showScreens();
+    this.dom.screenResults.classList.remove('hidden');
+    this.dom.screenResults.classList.add('failed');
+    this.dom.resultsEyebrow.textContent = 'CO-OP RUN OVER';
+    this.dom.resultsTitle.textContent = result.score >= 4000 ? 'THE STREET WILL TALK.' : 'THE NEIGHBOURS CALLED.';
+    this.dom.resultsFlavor.textContent = `${formatRunClock(result.seconds)} of shared chaos. ${result.soothed} soothes. Waiting for the host to start another run.`;
+    this.dom.resultsScore.textContent = String(result.score ?? 0);
+    this.dom.resultsBest?.classList.add('hidden');
+    this.dom.resultSoothed.textContent = String(result.soothed ?? 0);
+    this.dom.resultTime.textContent = formatRunClock(result.seconds || 0);
+    this.dom.resultCombo.textContent = `×${Math.min(5, result.bestCombo || 1)}`;
+    this.dom.resultRank.textContent = result.rank || 'CO-OP PRAM ROOKIE';
+    this.dom.submitScoreBtn?.closest('.score-submit')?.classList.add('hidden');
+    this.dom.resultsActions?.classList.remove('hidden');
+    this.dom.retryNightBtn?.classList.add('hidden');
+    this.dom.resultsLeaderboardBtn?.classList.add('hidden');
+    this.dom.resultsTitleBtn?.classList.remove('hidden');
+    if (this.dom.resultsTitleBtn) this.dom.resultsTitleBtn.textContent = 'LEAVE SESSION';
+    this.dom.hud.classList.add('hidden');
+    this.dom.countdown.classList.add('hidden');
+  }
+
+  updateGuestFrame(dt) {
+    this.usePlayer(1);
+    const now = performance.now();
+    if (
+      this.coopSession?.connected &&
+      (this.mode === 'playing' || this.mode === 'countdown') &&
+      now - this.lastGuestInputAt > 50
+    ) {
+      this.lastGuestInputAt = now;
+      const forward =
+        (this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0) -
+        (this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0) +
+        this.touchMove.y;
+      const right =
+        (this.keys.has('KeyD') || this.keys.has('ArrowRight') ? 1 : 0) -
+        (this.keys.has('KeyA') || this.keys.has('ArrowLeft') ? 1 : 0) +
+        this.touchMove.x;
+      const vec = new THREE.Vector2(right, -forward);
+      if (vec.lengthSq() > 1) vec.normalize();
+      this.coopSession.send({ t: 'input', x: vec.x, y: vec.y });
+    }
+
+    for (let i = 0; i < 2; i += 1) {
+      const ctx = this.playerContexts[i];
+      if (!ctx?.networkTarget) continue;
+      this.usePlayer(i);
+      const target = ctx.networkTarget;
+      this.player.position.x = damp(this.player.position.x, target.x, 18, dt);
+      this.player.position.z = damp(this.player.position.z, target.z, 18, dt);
+      let diff = target.rot - this.player.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      this.player.rotation.y += diff * (1 - Math.exp(-18 * dt));
+      this.velocityXZ.set(target.vx, target.vz);
+      if (this.velocityXZ.lengthSq() > 0.04) this.walkPhase += dt * 9;
+      this.updatePlayerAnimation(dt);
+    }
+    this.usePlayer(1);
+    this.updateAimHelper();
+    this.world.update(dt, this.elapsed, this.chaos);
+    this.updateParticleVisuals(dt);
+    this.updateCamera(dt);
+    this.updatePramVisuals(dt);
+    this.updateProgressBars();
+    this.renderer.render(this.scene, this.camera);
+  }
+
   openLeaderboard(returnMode = 'title') {
     this.leaderboardReturn = returnMode;
     this.mode = 'leaderboard';
@@ -3495,11 +4533,22 @@ export class Game {
   }
 
   returnToTitle() {
+    if (this.multiplayer) {
+      this.coopSession?.send({ t: 'leave' });
+      this.closeCoopSession();
+      this.playerCount = 1;
+      this.localPlayerIndex = 0;
+      this.setCoopVisuals(false);
+    }
     this.showStart();
     this.audio.setMusicPaused(false);
   }
 
   togglePause() {
+    if (this.isGuest) {
+      this.showToast('The host controls pauses in co-op.', 'urgent', 'warning', 1800);
+      return;
+    }
     if (this.mode === 'playing' || this.mode === 'countdown') {
       this.prePauseMode = this.mode;
       this.mode = 'paused';

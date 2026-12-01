@@ -3561,3 +3561,113 @@ button:focus-visible {
   from { transform: scale(1); }
   to { transform: scale(1.12); }
 }
+
+/* Serverless co-op lobby */
+.coop-card {
+  width: min(650px, 94vw);
+  max-height: 94dvh;
+  overflow-y: auto;
+}
+.coop-lead {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+  margin: 6px 0 12px;
+}
+.coop-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0;
+}
+.coop-panel {
+  margin-top: 10px;
+}
+.coop-step {
+  margin: 14px 0 5px;
+  font-family: var(--font-display);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  color: var(--red);
+}
+.coop-code {
+  width: 100%;
+  min-height: 92px;
+  resize: vertical;
+  padding: 8px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: #fffdf5;
+  color: var(--ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.coop-code-small {
+  min-height: 64px;
+}
+.coop-row {
+  display: flex;
+  gap: 7px;
+  margin-top: 6px;
+}
+.small-action {
+  flex: 1;
+  padding: 9px 10px;
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  background: var(--cream);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 8px;
+  line-height: 1.1;
+  cursor: pointer;
+  box-shadow: 0 3px 0 rgba(39, 32, 60, 0.75);
+}
+.small-action.wide {
+  width: 100%;
+  margin-top: 7px;
+}
+.small-action:active {
+  transform: translateY(1px);
+  box-shadow: 0 2px 0 rgba(39, 32, 60, 0.75);
+}
+.coop-status {
+  margin: 9px 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  background: rgba(126, 224, 195, 0.14);
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.coop-status.error {
+  background: rgba(232, 74, 95, 0.12);
+  color: var(--red);
+}
+.coop-back {
+  display: block;
+  margin: 14px auto 0;
+}
+@media (pointer: coarse) {
+  .coop-code {
+    min-height: 110px;
+    font-size: 10px;
+  }
+  .coop-row {
+    flex-direction: column;
+  }
+}
+
+.start-coop-note {
+  margin: -4px 0 10px;
+  color: var(--ink-soft);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.35;
+}
+.start-coop-note b {
+  color: var(--red);
+}

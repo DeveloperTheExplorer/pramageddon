@@ -1,7 +1,7 @@
 {
   "name": "pramageddon",
   "private": true,
-  "version": "1.3.0",
+  "version": "1.4.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 4173",
@@ -14,6 +14,6 @@
   "devDependencies": {
     "vite": "^8.3.8"
   },
-  "description": "Pramageddon — Inger’s endless Norwegian nap arcade in Gjerdrum. Manual aiming, dash, escalating prams, and a persistent leaderboard.",
+  "description": "Pramageddon — Inger and Nora’s endless Norwegian nap arcade in Gjerdrum. Solo or serverless two-player co-op, manual aiming, dash, escalating prams, and a persistent leaderboard.",
   "homepage": "https://developertheexplorer.github.io/pramageddon/"
 }
