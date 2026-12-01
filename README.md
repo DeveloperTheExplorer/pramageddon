@@ -34,6 +34,7 @@ How it works:
 - Inger and Nora each have their own carry slot, aim direction, dash, throw, and catch. The yard, peace bar, combo, and score are shared.
 - When the run ends, the host can submit the shared score to the leaderboard and start another run; the guest follows. The guest can leave from the co-op result screen.
 - Codes describe only the ICE credentials, fingerprint, setup role, and two useful candidates (LAN + public path).
+- A valid invite/answer is a `P2O-`/`P2A-` code of about **142 characters**. If a huge old-format code appears, refresh both tabs so both are on the latest build. If the direct connection does not open within about 20 seconds, the host can tap **MAKE A NEW INVITE**.
 - Only a public **STUN** server is used for address discovery. There is deliberately **no game server and no TURN relay**. Most home networks connect fine, but very strict/corporate/mobile-carrier NATs can refuse a direct peer connection.
 
 ![Two-player co-op in Gjerdrum](docs/coop.png)

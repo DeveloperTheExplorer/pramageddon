@@ -316,6 +316,7 @@
           <div class="eyebrow">GJERDRUM CO-OP</div>
           <h2>TWO CARERS. ONE YARD.</h2>
           <p class="coop-lead">Play as <b>Inger and Nora</b>, directly peer-to-peer. No game server: the host's browser runs the session and the guest connects straight to it. Exchange two short codes. A public STUN server helps the browsers find each other, but there is no relay server, so very strict networks may refuse the connection.</p>
+          <p class="coop-tip">Both tabs must be on the latest version. A valid invite or answer is a P2O-/P2A- code of about 142 characters. If you see a huge code, refresh that tab.</p>
 
           <div id="coop-choice" class="coop-choice">
             <button id="coop-host-btn" class="big-btn primary"><span class="big-btn-main">HOST SESSION</span></button>
@@ -333,6 +334,7 @@
             <textarea id="coop-answer-input" class="coop-code coop-code-small" spellcheck="false" placeholder="Paste the guest's P2A-... answer" aria-label="Guest answer code"></textarea>
             <button id="coop-accept-answer" class="small-action wide">CONNECT</button>
             <div id="coop-host-status" class="coop-status">Preparing the session...</div>
+            <button id="coop-new-invite" class="small-action wide hidden">MAKE A NEW INVITE</button>
             <button id="coop-start" class="big-btn primary hidden"><span class="big-btn-main">START CO-OP RUN</span></button>
           </div>
 
@@ -346,6 +348,7 @@
               <button id="coop-copy-answer" class="small-action wide">COPY ANSWER CODE</button>
             </div>
             <div id="coop-join-status" class="coop-status">Waiting for you to paste an invite.</div>
+            <button id="coop-join-reset" class="small-action wide hidden">START OVER</button>
           </div>
 
           <button id="coop-back" class="text-btn coop-back">BACK</button>

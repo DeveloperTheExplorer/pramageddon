@@ -269,6 +269,7 @@ class CoopSession {
     this.callbacks = callbacks;
     this.connected = false;
     this.closed = false;
+    this.answerAccepted = false;
     this.offerCode = '';
     this.answerCode = '';
     this.inviteLink = '';
@@ -322,9 +323,16 @@ class CoopSession {
 
   async acceptAnswer(raw) {
     if (this.role !== 'host') throw new Error('Only the host accepts an answer.');
+    if (this.answerAccepted || this.pc.signalingState === 'stable') {
+      throw new Error('That answer has already been used. Make a new invite and ask the guest to join again.');
+    }
+    if (this.pc.signalingState !== 'have-local-offer') {
+      throw new Error('This invite is no longer open. Make a new invite.');
+    }
     const answer = decodeSignal(raw);
     if (answer.t !== 'answer') throw new Error('That is not an answer code.');
     await this.pc.setRemoteDescription({ type: 'answer', sdp: answer.sdp });
+    this.answerAccepted = true;
   }
 
   close() {
