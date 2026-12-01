@@ -330,6 +330,7 @@ export class Game {
       coopClose: $('coop-close'),
       coopBack: $('coop-back'),
       coopBtn: $('coop-btn'),
+      coopTitleBtn: $('coop-title-btn'),
       hudNight: $('hud-night'),
       hudShiftName: $('hud-shift-name'),
       hudTimer: $('hud-timer'),
@@ -430,6 +431,7 @@ export class Game {
     this.dom.resultsTitleBtn.addEventListener('click', () => this.returnToTitle());
     this.dom.leaderboardBtn?.addEventListener('click', () => this.openLeaderboard('title'));
     this.dom.coopBtn?.addEventListener('click', () => this.openCoop());
+    this.dom.coopTitleBtn?.addEventListener('click', () => this.openCoop());
     this.dom.coopClose?.addEventListener('click', () => this.closeCoop());
     this.dom.coopBack?.addEventListener('click', () => this.closeCoop());
     this.dom.coopHostBtn?.addEventListener('click', () => this.startHostLobby());
